@@ -1,7 +1,6 @@
-"""Data ingestion module for Volatility Arbitrage System."""
+"""Data ingestion: yfinance OHLC and option chains, FRED liquidity series."""
 import time
 import logging
-from datetime import datetime
 from typing import Dict, Any, Callable
 
 import pandas as pd
@@ -11,6 +10,7 @@ from fredapi import Fred
 from config import (
     MAX_BID_ASK_SPREAD_PCT,
     MIN_OPEN_INTEREST,
+    MIN_VOLUME,
     MAX_IV,
     DTE_MIN,
     DTE_MAX,
@@ -18,6 +18,9 @@ from config import (
 )
 
 logger = logging.getLogger(__name__)
+
+# FRED units: WALCL and WTREGEN are in millions of USD, RRPONTSYD in billions.
+RRP_BILLIONS_TO_MILLIONS: float = 1_000.0
 
 def retry_with_backoff(retries: int = 3, backoff_in_seconds: float = 1.0) -> Callable:
     """Decorator to retry a function with exponential backoff."""
@@ -124,7 +127,7 @@ def fetch_options_chain(ticker: str, dte_min: int = DTE_MIN, dte_max: int = DTE_
     spread_pct = (df["ask"] - df["bid"]) / midpoint.replace(0, pd.NA)
     
     spread_mask = spread_pct <= MAX_BID_ASK_SPREAD_PCT
-    vol_oi_mask = (df["volume"] > 0) & (df["openInterest"] >= MIN_OPEN_INTEREST)
+    vol_oi_mask = (df["volume"] >= MIN_VOLUME) & (df["openInterest"] >= MIN_OPEN_INTEREST)
     iv_mask = (df["impliedVolatility"] > 0) & (df["impliedVolatility"] <= MAX_IV)
 
     valid_mask = spread_mask.fillna(False) & vol_oi_mask.fillna(False) & iv_mask.fillna(False)
@@ -152,10 +155,14 @@ def fetch_current_price(ticker: str) -> float:
 @retry_with_backoff(retries=3)
 def fetch_macro_data(api_key: str) -> Dict[str, pd.Series]:
     """Fetch macroeconomic data from FRED.
-    
+
+    All three series are returned in millions of US dollars. FRED reports
+    WALCL and WTREGEN in millions but RRPONTSYD in billions, so the reverse
+    repo series is multiplied by 1,000 here.
+
     Args:
         api_key: FRED API key.
-        
+
     Returns:
         Dictionary mapping indicator name to its pandas Series.
     """
@@ -169,7 +176,8 @@ def fetch_macro_data(api_key: str) -> Dict[str, pd.Series]:
     try:
         data["walcl"] = fred.get_series("WALCL", observation_start=start_date)
         data["tga"] = fred.get_series("WTREGEN", observation_start=start_date)
-        data["rrp"] = fred.get_series("RRPONTSYD", observation_start=start_date)
+        # RRPONTSYD is published in billions; convert to millions to match the others.
+        data["rrp"] = fred.get_series("RRPONTSYD", observation_start=start_date) * RRP_BILLIONS_TO_MILLIONS
     except Exception as e:
         logger.error(f"Error fetching FRED data: {e}")
         raise

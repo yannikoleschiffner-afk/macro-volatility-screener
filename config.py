@@ -1,4 +1,4 @@
-"""Central configuration for the Volatility Arbitrage System."""
+"""Central configuration for the Macro Volatility Screener."""
 import os
 from pathlib import Path
 from dotenv import load_dotenv
@@ -9,31 +9,33 @@ load_dotenv(Path(__file__).parent / '.env')
 # --- API Keys ---
 FRED_API_KEY: str = os.getenv('FRED_API_KEY', '')
 
-# --- Portfolio Constraints ---
-MAX_CAPITAL: float = 1000.0  # EUR total portfolio
-MAX_RISK_PER_TRADE: float = 100.0  # EUR max per warrant position
+# --- Position budget ---
+MAX_RISK_PER_TRADE: float = 100.0  # EUR budget per position, shown in the output (no sizing is computed)
 
-# --- VRP Thresholds ---
-VRP_ZSCORE_THRESHOLD: float = 1.5  # Min Z-score to trigger overpriced signal
-VRP_CHEAP_THRESHOLD: float = -0.5  # Z-score below which vol is considered cheap
+# --- Scaled VRP thresholds (heuristic, not calibrated) ---
+# The scaled VRP is (market IV - HAR forecast) / std of the 30-day Yang-Zhang
+# volatility over the last 30 trading days. See math_engine/volatility.py.
+VRP_RICH_THRESHOLD: float = 1.5  # Above this, options are treated as expensive
+VRP_CHEAP_THRESHOLD: float = -0.5  # Below this, options are treated as cheap
 
 # --- Data Parameters ---
 OHLC_LOOKBACK_PERIOD: str = '2y'  # yfinance period string
-DTE_MIN: int = 14  # Minimum days to expiration for options/warrants
-DTE_MAX: int = 90  # Maximum days to expiration
-YZ_WINDOW: int = 30  # Yang-Zhang rolling window
-HAR_FORECAST_HORIZON: int = 22  # Trading days to forecast
+DTE_MIN: int = 14  # Minimum calendar days to expiration for options
+DTE_MAX: int = 90  # Maximum calendar days to expiration
+YZ_WINDOW: int = 30  # Yang-Zhang rolling window (trading days)
+HAR_FORECAST_HORIZON: int = 22  # Trading days averaged in the HAR forecast target
 
-# --- Data Filters ---
-MAX_BID_ASK_SPREAD_PCT: float = 0.15  # 15% max bid-ask spread
+# --- Option chain filters ---
+MAX_BID_ASK_SPREAD_PCT: float = 0.15  # 15% max bid-ask spread relative to mid
 MIN_OPEN_INTEREST: int = 10
 MIN_VOLUME: int = 1
-MAX_IV: float = 5.0  # 500% cap - mathematical impossibility filter
+MAX_IV: float = 5.0  # 500% cap, a sanity filter for bad quotes
+ATM_MONEYNESS_BAND: float = 0.05  # Market IV uses strikes within +/-5% of spot
 
 # --- Macro Regime Thresholds ---
-SUPPORTIVE_DELTA: float = 0.02  # Liquidity RoC - Asset RoC > this = Supportive
-DIVERGENT_DELTA: float = -0.05  # Liquidity RoC - Asset RoC < this = Divergent
-SCISSORS_LOOKBACK: int = 90  # Trading days for rate-of-change
+SUPPORTIVE_DELTA: float = 0.02  # Liquidity RoC - SPY RoC > this = Supportive
+DIVERGENT_DELTA: float = -0.05  # Liquidity RoC - SPY RoC < this = Divergent
+SCISSORS_LOOKBACK: int = 90  # Observations (roughly trading days) for rate of change
 
 # --- Default Tickers ---
 # Expanded list of high-liquidity stocks with active warrant markets on Trade Republic

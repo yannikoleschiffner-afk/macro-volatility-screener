@@ -1,3 +1,4 @@
+"""Fed net liquidity and the scissors-factor regime oscillator."""
 import pandas as pd
 
 try:
@@ -9,15 +10,20 @@ except ImportError:
 
 def calculate_net_liquidity(walcl: pd.Series, tga: pd.Series, rrp: pd.Series) -> pd.Series:
     """
-    Calculates net liquidity.
-    
+    Calculates Fed net liquidity = WALCL - TGA - RRP.
+
+    All three inputs must be in the same units. data.ingestion.fetch_macro_data
+    returns them in millions of US dollars (RRPONTSYD is converted from billions).
+    The series are aligned on the union of their dates and forward-filled, so
+    the weekly WALCL and WTREGEN values carry over to the daily RRP dates.
+
     Args:
-        walcl: WALCL series.
-        tga: TGA series.
-        rrp: RRP series.
-        
+        walcl: Fed total assets (WALCL), millions of USD.
+        tga: Treasury General Account (WTREGEN), millions of USD.
+        rrp: Overnight reverse repo (RRPONTSYD), millions of USD.
+
     Returns:
-        Net liquidity series.
+        Net liquidity series in millions of USD.
     """
     # Strip timezone info if present for consistent alignment
     w = walcl.copy()
@@ -39,15 +45,20 @@ def calculate_net_liquidity(walcl: pd.Series, tga: pd.Series, rrp: pd.Series) ->
 
 def scissors_factor_oscillator(net_liquidity: pd.Series, asset_prices: pd.Series, lookback: int = None) -> dict:
     """
-    Computes scissors factor oscillator regime.
-    
+    Computes the scissors-factor regime.
+
+    The rate of change of net liquidity over the last `lookback` observations is
+    compared with that of a benchmark price series (main.py passes SPY closes):
+    delta = liquidity RoC - benchmark RoC. Supportive if delta > SUPPORTIVE_DELTA,
+    Divergent if delta < DIVERGENT_DELTA, otherwise Neutral.
+
     Args:
         net_liquidity: Net liquidity series.
-        asset_prices: Asset prices series.
-        lookback: Rolling lookback period.
-        
+        asset_prices: Benchmark price series.
+        lookback: Number of aligned observations for the rate of change.
+
     Returns:
-        Dictionary with regime and related metrics.
+        Dictionary with regime and related metrics (empty if too little data).
     """
     if lookback is None:
         lookback = SCISSORS_LOOKBACK
